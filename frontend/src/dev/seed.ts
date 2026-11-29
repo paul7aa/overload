@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Program, WorkoutRecord, LastSessionEntry } from '../types';
-import { HISTORY_KEY } from '../screens/WorkoutCompleteScreen';
+import { HISTORY_KEY, loadHistory } from '../utils';
 
 const PROGRAMS_KEY = 'programs';
 const SELECTED_KEY = 'selected_program_id';
@@ -109,8 +109,8 @@ function mergedLastSession(weekIdx: number): Record<string, LastSessionEntry> {
 // Never runs on a device that already has workout history: the multiSet below
 // replaces HISTORY_KEY outright, so seeding there would wipe real sessions.
 export async function seedDevData(): Promise<void> {
-  const existingHistory = await AsyncStorage.getItem(HISTORY_KEY);
-  if (existingHistory && (JSON.parse(existingHistory) as WorkoutRecord[]).length > 0) return;
+  const existingHistory = await loadHistory();
+  if (existingHistory.length > 0) return;
 
   const existing = await AsyncStorage.getItem(PROGRAMS_KEY);
   const programs: Program[] = existing ? JSON.parse(existing) : [];
@@ -144,6 +144,9 @@ export async function seedDevData(): Promise<void> {
             sets: Array.from({ length: ex.sets }, () => ({ weight: w.weight, reps: w.reps, rpe: w.rpe })),
           };
         }),
+        updatedAt: new Date().toISOString(),
+        deletedAt: null,
+        syncedAt: null,
       });
     }
   }

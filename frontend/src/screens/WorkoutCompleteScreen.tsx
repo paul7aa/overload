@@ -5,10 +5,9 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ExerciseLog, LastSessionEntry, RootStackParamList, WorkoutRecord } from '../types';
 import { epleyOneRm, equipmentFlags, goalFlags, levelFlags, logWorkout, tuchschererOneRm } from '../api/client';
+import { loadHistory, writeHistory } from '../utils';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'WorkoutComplete'>;
-
-export const HISTORY_KEY = 'workout_history';
 
 function formatDuration(seconds: number) {
   const m = Math.floor(seconds / 60);
@@ -22,6 +21,7 @@ function buildRecord(
   durationSeconds: number,
   weekNumber: number,
 ): WorkoutRecord {
+  const now = new Date().toISOString();
   return {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     programId: program.id,
@@ -29,7 +29,7 @@ function buildRecord(
     dayNumber: logs[0]?.dayNumber ?? 1,
     weekNumber,
     durationSeconds,
-    completedAt: new Date().toISOString(),
+    completedAt: now,
     exercises: logs
       .map(log => ({
         name: log.exercise.name,
@@ -37,6 +37,9 @@ function buildRecord(
         sets: log.sets.filter(s => s.completed),
       }))
       .filter(ex => ex.sets.length > 0),
+    updatedAt: now,
+    deletedAt: null,
+    syncedAt: null
   };
 }
 
@@ -53,10 +56,9 @@ export default function WorkoutCompleteScreen({ route, navigation }: Props) {
 
   useEffect(() => {
     const save = async () => {
-      const raw = await AsyncStorage.getItem(HISTORY_KEY);
-      const history: WorkoutRecord[] = raw ? JSON.parse(raw) : [];
+      const history = await loadHistory();
       history.unshift(record);
-      await AsyncStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+      await writeHistory(history);
       console.log('[WorkoutComplete] saved record:', JSON.stringify(record, null, 2));
 
       const [lastRaw, secondLastRaw] = await Promise.all([

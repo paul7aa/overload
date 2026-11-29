@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../theme';
 import { Program, RootStackParamList, WorkoutRecord } from '../types';
-import { HISTORY_KEY } from './WorkoutCompleteScreen';
+import { loadActiveHistory, loadHistory } from '../utils';
 
 function timeAgo(dateStr: string): string {
   const days = Math.floor((Date.now() - new Date(dateStr).getTime()) / 86400000);
@@ -39,15 +39,14 @@ export default function HomeScreen({ navigation }: Props) {
 
   useFocusEffect(useCallback(() => {
     const load = async () => {
-      const [raw, saved, histRaw] = await Promise.all([
+      const [raw, saved] = await Promise.all([
         AsyncStorage.getItem(PROGRAMS_KEY),
         AsyncStorage.getItem(SELECTED_KEY),
-        AsyncStorage.getItem(HISTORY_KEY),
       ]);
       if (raw) setPrograms(JSON.parse(raw));
       if (saved) setSelectedId(saved);
 
-      const history: WorkoutRecord[] = histRaw ? JSON.parse(histRaw) : [];
+      const history = await loadActiveHistory();
       setTotalSessions(history.length);
 
       const now = new Date();

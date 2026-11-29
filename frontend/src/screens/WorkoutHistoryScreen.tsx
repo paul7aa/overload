@@ -1,13 +1,12 @@
 import { useCallback, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../theme';
 import { WorkoutRecord } from '../types';
-import { HISTORY_KEY } from './WorkoutCompleteScreen';
+import { loadActiveHistory, loadHistory, writeHistory } from '../utils';
 
 function formatDuration(seconds: number) {
   const m = Math.floor(seconds / 60);
@@ -139,22 +138,22 @@ export default function WorkoutHistoryScreen() {
   const swipeRefs = useRef<Map<string, SwipeableMethods>>(new Map());
 
   const load = useCallback(() => {
-    AsyncStorage.getItem(HISTORY_KEY).then(raw => {
-      const all: WorkoutRecord[] = raw ? JSON.parse(raw) : [];
-      setRecords(all);
-      setGroups(groupByDate(all));
-    });
+    loadActiveHistory().then(history => {
+      setRecords(history);
+      setGroups(groupByDate(history));
+    })
   }, []);
 
   useFocusEffect(load);
 
-  const deleteRecord = useCallback((id: string) => {
-    setRecords(prev => {
-      const next = prev.filter(r => r.id !== id);
-      AsyncStorage.setItem(HISTORY_KEY, JSON.stringify(next));
-      setGroups(groupByDate(next));
-      return next;
-    });
+  const deleteRecord = useCallback(async (id: string) => {
+    const history = await loadHistory();
+    const now = new Date().toISOString();
+    const next = history.map(r => r.id === id ? { ...r, deletedAt: now, updatedAt: now } : r);
+    await writeHistory(next);
+    const filteredNext = next.filter(r => r.deletedAt === null);
+    setRecords(filteredNext);
+    setGroups(groupByDate(filteredNext));
   }, []);
 
   if (groups.length === 0) {

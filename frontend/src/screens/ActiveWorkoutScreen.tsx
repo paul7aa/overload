@@ -6,10 +6,10 @@ import * as Notifications from 'expo-notifications';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { colors } from '../theme';
-import { Exercise, ExerciseLog, LastSessionEntry, ProgramExercise, RootStackParamList, WorkoutRecord, WorkoutDay } from '../types';
-import { HISTORY_KEY } from './WorkoutCompleteScreen';
+import { Exercise, ExerciseLog, LastSessionEntry, ProgramExercise, RootStackParamList, WorkoutDay } from '../types';
 import { equipmentFlags, ExerciseInfo, fetchExerciseInfo, goalFlags, levelFlags, overloadFlags, predict, PredictResponse } from '../api/client';
 import EXERCISES from '../data/exercises.json';
+import { loadActiveHistory, loadHistory } from '../utils';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ActiveWorkout'>;
 
@@ -94,11 +94,12 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
   };
 
   useEffect(() => {
-    AsyncStorage.getItem(HISTORY_KEY).then(raw => {
-      const history: WorkoutRecord[] = raw ? JSON.parse(raw) : [];
-      const last = history.find(r => r.programId === program.id);
-      if (last) setLastDayNumber(last.dayNumber);
-    });
+      const getLast = async () => {
+        const history = await loadActiveHistory();
+        const last = history.find(r => r.programId === program.id);
+        if (last) setLastDayNumber(last.dayNumber);
+      };
+      getLast();
   }, []);
 
   useEffect(() => {

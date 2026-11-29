@@ -61,6 +61,9 @@ export type WorkoutRecord = {
     muscle: string;
     sets: { weight: number; reps: number; rpe: number }[];
   }[];
+  syncedAt: string | null;
+  updatedAt: string;
+  deletedAt: string | null;
 };
 
 export type RootStackParamList = {
