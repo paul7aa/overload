@@ -1,4 +1,4 @@
-import { Program } from '../types';
+import { Program, WorkoutRecord } from '../types';
 
 const BASE = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8000';
 const HEADERS = {
@@ -84,6 +84,15 @@ export type LogRequest = {
   equipment_full_gym?: number;
   equipment_garage_gym?: number;
 };
+
+export type SyncRequest = {
+  user_id : string;
+  records : Omit<WorkoutRecord, 'syncedAt'>[];
+}
+
+export type SyncResponse = {
+  synced_ids : string[];
+}
 
 export function levelFlags(program: Program) {
   return {
@@ -183,6 +192,16 @@ export async function logWorkout(req: LogRequest): Promise<void> {
     body: JSON.stringify(req),
   });
   if (!res.ok) throw new Error(`log ${res.status}`);
+}
+
+export async function syncHistory(req: SyncRequest) : Promise<SyncResponse> {
+  const res = await fetch(`${BASE}/sync`, {
+    method: 'POST',
+    headers: HEADERS,
+    body: JSON.stringify(req),
+  });
+  if (!res.ok) throw new Error(`sync ${res.status}`);
+  return res.json();
 }
 
 export type ExerciseInfo = {

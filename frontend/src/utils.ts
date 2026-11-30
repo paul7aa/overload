@@ -1,8 +1,19 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { WorkoutRecord } from "./types";
+import { SyncRequest, syncHistory as apiSyncHistory } from "./api/client";
+import * as Crypto from 'expo-crypto';
 
 export const HISTORY_KEY = "workout_history"
+export const USER_ID_KEY = 'user_id';
+let syncing = false;
 
+export async function getUserId(): Promise<string> {
+  const existing = await AsyncStorage.getItem(USER_ID_KEY);
+  if (existing) return existing;
+  const id = Crypto.randomUUID();
+  await AsyncStorage.setItem(USER_ID_KEY, id);
+  return id;
+}
 export function normalizeRecord(r: any): WorkoutRecord {
     return {
         ...r,
@@ -25,4 +36,37 @@ export async function loadActiveHistory() : Promise<WorkoutRecord[]>{
 
 export async function writeHistory(history: WorkoutRecord[]) {
     await AsyncStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+}
+
+export async function syncHistory(){
+    if (syncing) return;
+    syncing = true;
+    
+    try{
+        const history = await loadHistory();
+        const needUpdate = history.filter(r => r.syncedAt === null || Date.parse(r.updatedAt) > Date.parse(r.syncedAt)) 
+        if (needUpdate.length === 0) return;
+
+        const req: SyncRequest = {
+        user_id: await getUserId(),
+        records: needUpdate.map(({ syncedAt, ...rest }) => rest),
+        };
+        const res = await apiSyncHistory(req);
+        const sentAt = new Map(needUpdate.map(r=>[r.id, r.updatedAt]));
+        const synced = new Set(res.synced_ids);
+
+        const latest = await loadHistory();
+        const next = latest.map(r=>
+            synced.has(r.id) ? {...r, syncedAt: sentAt.get(r.id)!} : r
+        );
+
+        await writeHistory(next);
+
+    } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        console.warn('[sync] failed:', message);
+    }
+    finally{
+        syncing = false;
+    }
 }

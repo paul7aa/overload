@@ -5,7 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useFonts, Outfit_400Regular, Outfit_600SemiBold, Outfit_700Bold } from '@expo-google-fonts/outfit';
 import { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { AppState, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
 import Constants from 'expo-constants';
@@ -59,6 +59,7 @@ import ActiveWorkoutScreen from './src/screens/ActiveWorkoutScreen';
 import WorkoutCompleteScreen from './src/screens/WorkoutCompleteScreen';
 import AddProgramModal from './src/screens/AddProgramModal';
 import WorkoutHistoryScreen from './src/screens/WorkoutHistoryScreen';
+import { syncHistory } from './src/utils';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
@@ -67,7 +68,7 @@ const navTheme = { ...DefaultTheme, colors: { ...DefaultTheme.colors, background
 export default function App() {
   const [fontsLoaded] = useFonts({ Outfit_400Regular, Outfit_600SemiBold, Outfit_700Bold });
   const [devReady, setDevReady] = useState(!__DEV__);
-
+  
   useEffect(() => {
     if (__DEV__) seedDevData().then(() => setDevReady(true));
     Notifications.requestPermissionsAsync().then(registerPushToken);
@@ -75,6 +76,16 @@ export default function App() {
       name: 'Workout',
       importance: Notifications.AndroidImportance.HIGH,
     });
+    syncHistory();
+  }, []);
+
+  // Retry pending syncs whenever the app returns to the foreground,
+  // so a sync that failed offline doesn't wait for the next workout.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', state => {
+      if (state === 'active') syncHistory();
+    });
+    return () => sub.remove();
   }, []);
 
   if (!fontsLoaded || !devReady) return <View style={{ flex: 1, backgroundColor: colors.background }} />;

@@ -5,7 +5,7 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ExerciseLog, LastSessionEntry, RootStackParamList, WorkoutRecord } from '../types';
 import { epleyOneRm, equipmentFlags, goalFlags, levelFlags, logWorkout, tuchschererOneRm } from '../api/client';
-import { loadHistory, writeHistory } from '../utils';
+import { getUserId, loadHistory, syncHistory, writeHistory } from '../utils';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'WorkoutComplete'>;
 
@@ -59,6 +59,7 @@ export default function WorkoutCompleteScreen({ route, navigation }: Props) {
       const history = await loadHistory();
       history.unshift(record);
       await writeHistory(history);
+      syncHistory();
       console.log('[WorkoutComplete] saved record:', JSON.stringify(record, null, 2));
 
       const [lastRaw, secondLastRaw] = await Promise.all([
@@ -67,6 +68,8 @@ export default function WorkoutCompleteScreen({ route, navigation }: Props) {
       ]);
       const lastSession: Record<string, LastSessionEntry> = lastRaw ? JSON.parse(lastRaw) : {};
       const newLastSession: Record<string, LastSessionEntry> = { ...lastSession };
+
+      const userId = await getUserId();
 
       for (const log of logs) {
         const completed = log.sets.filter(s => s.completed);
@@ -84,7 +87,7 @@ export default function WorkoutCompleteScreen({ route, navigation }: Props) {
         const prev = lastSession[log.exercise.name];
         if (!isBodyweight && weekNumber >= 2 && prev && prev.oneRm > 0) {
           logWorkout({
-            user_id: 'local',
+            user_id: userId,
             exercise: log.exercise.name,
             one_rm: prev.oneRm,
             week: weekNumber,

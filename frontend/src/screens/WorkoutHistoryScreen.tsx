@@ -6,7 +6,7 @@ import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../theme';
 import { WorkoutRecord } from '../types';
-import { loadActiveHistory, loadHistory, writeHistory } from '../utils';
+import { loadActiveHistory, loadHistory, syncHistory, writeHistory } from '../utils';
 
 function formatDuration(seconds: number) {
   const m = Math.floor(seconds / 60);
@@ -151,6 +151,7 @@ export default function WorkoutHistoryScreen() {
     const now = new Date().toISOString();
     const next = history.map(r => r.id === id ? { ...r, deletedAt: now, updatedAt: now } : r);
     await writeHistory(next);
+    syncHistory();
     const filteredNext = next.filter(r => r.deletedAt === null);
     setRecords(filteredNext);
     setGroups(groupByDate(filteredNext));
