@@ -1,12 +1,13 @@
 import { ActivityIndicator, Alert, Animated, Dimensions, FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import Slider from '@react-native-community/slider';
+import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { colors } from '../theme';
-import { Exercise, ExerciseLog, LastSessionEntry, ProgramExercise, RootStackParamList, WorkoutDay } from '../types';
+import { Exercise, ExerciseLog, LastSessionEntry, ProgramExercise, RootStackParamList, SetLog, WorkoutDay } from '../types';
 import { equipmentFlags, ExerciseInfo, fetchExerciseInfo, goalFlags, levelFlags, overloadFlags, predict, PredictResponse } from '../api/client';
 import EXERCISES from '../data/exercises.json';
 import { loadActiveHistory, loadHistory } from '../utils';
@@ -61,6 +62,7 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
   const [predictionsStatus, setPredictionsStatus] = useState<'idle' | 'loading' | 'failed'>('idle');
   const [swapModalVisible, setSwapModalVisible] = useState(false);
   const [swapQuery, setSwapQuery] = useState('');
+  const [pickerMode, setPickerMode] = useState<'swap' | 'add'>('swap');
   const [infoModalVisible, setInfoModalVisible] = useState(false);
   const [exerciseInfo, setExerciseInfo] = useState<ExerciseInfo | null>(null);
   const [isDeload, setIsDeload] = useState(false);
@@ -340,6 +342,32 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
     }
   };
 
+  // Sets are always ordered [completed..., upcoming...]: currentSetIndex is the
+  // count of completed sets, so the helpers below must preserve that order.
+  const updateCurrentSets = (fn: (sets: SetLog[]) => SetLog[]) => {
+    setLogs(prev => prev.map((log, i) => i === exerciseIndex ? { ...log, sets: fn(log.sets) } : log));
+  };
+
+  // Appends an upcoming set, copying reps/RPE from the last set as a starting point.
+  const addSet = () => {
+    updateCurrentSets(sets => {
+      const last = sets[sets.length - 1];
+      return [...sets, { reps: last?.reps ?? 8, rpe: last?.rpe ?? 8, weight: 0, completed: false }];
+    });
+  };
+
+  // Removes the last upcoming set. Removing them all leaves the exercise "complete".
+  const removeUpcomingSet = () => {
+    updateCurrentSets(sets => (sets[sets.length - 1]?.completed ? sets : sets.slice(0, -1)));
+  };
+
+  // Deletes a completed set from the edit panel. Removing from the completed
+  // prefix keeps the prefix intact, so currentSetIndex stays correct.
+  const deleteCompletedSet = (si: number) => {
+    updateCurrentSets(sets => sets.filter((_, i) => i !== si));
+    setEditingSetIndex(null);
+  };
+
   const swapResults = swapQuery.trim().length >= 2
     ? (EXERCISES as Exercise[])
         .filter(ex => ex.name.toLowerCase().includes(swapQuery.toLowerCase().trim()))
@@ -359,25 +387,82 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
     setCurrentReps(newProgramEx.reps);
     setCurrentRpe(8);
     setEditingSetIndex(null);
+    closePicker();
+    fetchPrediction(newEx.name);
+  };
+
+  // Requests an AI prediction for one exercise, if there is a previous session to base it on.
+  const fetchPrediction = (name: string) => {
+    const prev  = lastSessionRef.current[name];
+    const prev2 = secondLastSessionRef.current[name];
+    const prev3 = thirdLastSessionRef.current[name];
+    if (!(prev?.oneRm > 0)) return;
+    const flags = { ...levelFlags(program), ...goalFlags(program), ...equipmentFlags(program), ...overloadFlags(program, isDeload) };
+    predict({
+      exercise: name, one_rm: prev.oneRm,
+      lag_sets: prev.sets, lag_reps: prev.reps, lag_rpe: prev.rpe,
+      ...(prev2 && { lag2_reps: prev2.reps, lag2_rpe: prev2.rpe }),
+      ...(prev3 && { lag3_reps: prev3.reps, lag3_rpe: prev3.rpe }),
+      week: weekNumber, day: currentLog.dayNumber,
+      program_length: program.lengthWeeks, time_per_workout: program.timePerWorkout,
+      number_of_exercises: logs.length, weeks_gap: 1, ...flags,
+    }).then(res => setPredictions(p => ({ ...p, [name]: res })))
+      .catch(err => console.warn(`[predict] failed for "${name}":`, err));
+  };
+
+  // The exercise picker modal is shared: it either swaps the current exercise or adds a new one.
+  const openPicker = (mode: 'swap' | 'add') => {
+    setPickerMode(mode);
+    setSwapModalVisible(true);
+  };
+
+  const closePicker = () => {
     setSwapModalVisible(false);
     setSwapQuery('');
+  };
 
-    const prev  = lastSessionRef.current[newEx.name];
-    const prev2 = secondLastSessionRef.current[newEx.name];
-    const prev3 = thirdLastSessionRef.current[newEx.name];
-    if (prev?.oneRm > 0) {
-      const flags = { ...levelFlags(program), ...goalFlags(program), ...equipmentFlags(program), ...overloadFlags(program, isDeload) };
-      predict({
-        exercise: newEx.name, one_rm: prev.oneRm,
-        lag_sets: prev.sets, lag_reps: prev.reps, lag_rpe: prev.rpe,
-        ...(prev2 && { lag2_reps: prev2.reps, lag2_rpe: prev2.rpe }),
-        ...(prev3 && { lag3_reps: prev3.reps, lag3_rpe: prev3.rpe }),
-        week: weekNumber, day: currentLog.dayNumber,
-        program_length: program.lengthWeeks, time_per_workout: program.timePerWorkout,
-        number_of_exercises: logs.length, weeks_gap: 1, ...flags,
-      }).then(res => setPredictions(p => ({ ...p, [newEx.name]: res })))
-        .catch(err => console.warn(`[predict] failed for "${newEx.name}":`, err));
-    }
+  // Appends an exercise with 3×10 as a starting point and jumps to it.
+  // Changing exerciseIndex triggers the effect that resets the set inputs.
+  const addExercise = (newEx: Exercise) => {
+    const newLog: ExerciseLog = {
+      exercise: { ...newEx, sets: 3, reps: 10 },
+      dayNumber: currentLog.dayNumber,
+      sets: Array.from({ length: 3 }, () => ({ reps: 10, rpe: 8, weight: 0, completed: false })),
+    };
+    setLogs(prev => [...prev, newLog]);
+    setExerciseIndex(logs.length);
+    closePicker();
+    fetchPrediction(newEx.name);
+  };
+
+  // Removes an exercise (and any sets logged for it), keeping the selection on a sensible neighbour.
+  const removeExercise = (index: number) => {
+    if (logs.length <= 1) return;
+    const nextLogs = logs.filter((_, i) => i !== index);
+    let nextIndex = exerciseIndex;
+    if (index < exerciseIndex) nextIndex = exerciseIndex - 1;
+    else if (index === exerciseIndex) nextIndex = Math.min(index, nextLogs.length - 1);
+
+    setLogs(nextLogs);
+    setExerciseIndex(nextIndex);
+
+    // If the index number didn't change, the reset effect won't run, so reset the inputs here.
+    const next = nextLogs[nextIndex].sets.find(s => !s.completed);
+    setEditingSetIndex(null);
+    setCurrentWeight('');
+    if (next) { setCurrentReps(next.reps); setCurrentRpe(next.rpe); }
+  };
+
+  const confirmRemoveExercise = () => {
+    const done = currentLog.sets.filter(s => s.completed).length;
+    Alert.alert(
+      `Remove ${currentLog.exercise.name}?`,
+      done > 0 ? `The ${done} completed set${done > 1 ? 's' : ''} will be discarded.` : undefined,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Remove', style: 'destructive', onPress: () => removeExercise(exerciseIndex) },
+      ],
+    );
   };
 
   const openInfoModal = async () => {
@@ -437,14 +522,27 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
             </Pressable>
           );
         })}
+        <Pressable
+          className="px-3 py-1.5 rounded-[20px] border border-dashed border-border"
+          onPress={() => openPicker('add')}
+        >
+          <Text className="text-xs font-outfit text-accent font-semibold">+ Add</Text>
+        </Pressable>
       </ScrollView>
 
       <View className="px-5 pt-5 pb-4 border-b border-border">
         <View className="flex-row justify-between items-center mb-1">
           <Text className="text-13 font-outfit text-secondary">{exerciseIndex + 1} / {logs.length}</Text>
-          <Pressable onPress={() => setSwapModalVisible(true)}>
-            <Text className="text-13 font-outfit text-accent">Change exercise</Text>
-          </Pressable>
+          <View className="flex-row gap-5">
+            <Pressable onPress={() => openPicker('swap')} hitSlop={10} accessibilityLabel="Change exercise">
+              <Ionicons name="swap-horizontal" size={20} color={colors.accent} />
+            </Pressable>
+            {logs.length > 1 && (
+              <Pressable onPress={confirmRemoveExercise} hitSlop={10} accessibilityLabel="Remove exercise">
+                <Ionicons name="trash-outline" size={20} color={colors.danger} />
+              </Pressable>
+            )}
+          </View>
         </View>
         <View className="flex-row items-center mb-0.5">
           <Text className="text-22 font-outfit-bold text-accent flex-1 shrink mt-2.5 mr-3" numberOfLines={2} ellipsizeMode="tail">{ex.name}</Text>
@@ -456,11 +554,11 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
       </View>
 
       {/* Change-exercise modal */}
-      <Modal visible={swapModalVisible} animationType="slide" onRequestClose={() => setSwapModalVisible(false)}>
+      <Modal visible={swapModalVisible} animationType="slide" onRequestClose={closePicker}>
         <View className="flex-1 bg-background">
           <View className="flex-row items-center justify-between px-5 pt-[60px] pb-4 border-b border-border">
-            <Text className="text-xl font-outfit-bold text-accent">Change Exercise</Text>
-            <Pressable onPress={() => { setSwapModalVisible(false); setSwapQuery(''); }}>
+            <Text className="text-xl font-outfit-bold text-accent">{pickerMode === 'add' ? 'Add Exercise' : 'Change Exercise'}</Text>
+            <Pressable onPress={closePicker}>
               <Text className="text-secondary text-lg pl-4">✕</Text>
             </Pressable>
           </View>
@@ -479,7 +577,7 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
             renderItem={({ item }) => (
               <Pressable
                 className="flex-row items-center justify-between px-5 py-3.5 border-b border-border"
-                onPress={() => swapExercise(item)}
+                onPress={() => (pickerMode === 'add' ? addExercise(item) : swapExercise(item))}
               >
                 <Text className="text-base font-outfit text-primary flex-1">{item.name}</Text>
                 <Text className="text-xs font-outfit text-secondary">{item.muscle}</Text>
@@ -628,6 +726,9 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
                 <Pressable className="bg-accent rounded-lg p-3 items-center" onPress={saveEditedSet}>
                   <Text className="text-background font-bold text-sm">Save Changes</Text>
                 </Pressable>
+                <Pressable className="items-center p-1" onPress={() => deleteCompletedSet(si)}>
+                  <Text className="text-13 font-outfit" style={{ color: colors.danger }}>Delete Set</Text>
+                </Pressable>
               </View>
             ) : (
               <Pressable key={si} className="flex-row items-center bg-surface rounded-lg p-3 gap-2 border border-border" onPress={() => openEditSet(si)}>
@@ -689,6 +790,19 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
               </View>
             </View>
           )}
+
+          {editingSetIndex === null && (
+            <View className="flex-row gap-2">
+              <Pressable className="flex-1 p-3 rounded-[10px] border border-border items-center" onPress={addSet}>
+                <Text className="text-accent text-sm font-semibold">+ Add Set</Text>
+              </Pressable>
+              {!allSetsComplete && (
+                <Pressable className="flex-1 p-3 rounded-[10px] border border-border items-center" onPress={removeUpcomingSet}>
+                  <Text className="text-secondary text-sm">− Remove Set</Text>
+                </Pressable>
+              )}
+            </View>
+          )}
         </ScrollView>
 
         <View className="gap-2 p-4" style={{ paddingBottom: bottom || 16 }}>
@@ -697,26 +811,18 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
               <Text className="text-background text-15 font-bold">✓  Complete Set {currentSetIndex + 1}</Text>
             </Pressable>
           )}
-          {allSetsComplete && !isLast && (
-            <Pressable className="p-3.5 rounded-[10px] bg-accent items-center" onPress={() => setExerciseIndex(i => i + 1)}>
-              <Text className="text-background text-15 font-bold">Next Exercise →</Text>
-            </Pressable>
-          )}
           <View className="flex-row gap-2">
-            {!allSetsComplete && editingSetIndex === null && (
-              <Pressable
-                className="flex-1 p-3 rounded-[10px] border border-border items-center"
-                onPress={() => setExerciseIndex(i => isLast ? i : i + 1)}
-              >
-                <Text className="text-secondary text-sm">Skip</Text>
-              </Pressable>
-            )}
             <Pressable
-              className={`flex-1 p-3.5 rounded-[10px] border items-center ${allSetsComplete ? 'bg-accent border-accent' : 'border-border'}`}
+              className={`flex-1 p-3.5 rounded-[10px] border items-center ${allSetsComplete && isLast ? 'bg-accent border-accent' : 'border-border'}`}
               onPress={finishWorkout}
             >
-              <Text className={`text-15 font-semibold ${allSetsComplete ? 'text-background' : 'text-primary'}`}>Finish Workout</Text>
+              <Text className={`text-15 font-semibold ${allSetsComplete && isLast ? 'text-background' : 'text-primary'}`}>Finish Workout</Text>
             </Pressable>
+            {allSetsComplete && !isLast && (
+              <Pressable className="flex-1 p-3.5 rounded-[10px] bg-accent items-center" onPress={() => setExerciseIndex(i => i + 1)}>
+                <Text className="text-background text-15 font-bold">Next Exercise →</Text>
+              </Pressable>
+            )}
           </View>
         </View>
       </KeyboardAvoidingView>
