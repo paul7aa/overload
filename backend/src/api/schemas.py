@@ -1,4 +1,7 @@
-from pydantic import BaseModel
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict
+from pydantic.alias_generators import to_camel
 
 
 class PredictRequest(BaseModel):
@@ -119,6 +122,46 @@ class LogRequest(BaseModel):
 
 class PushTokenRequest(BaseModel):
     token: str
+
+
+# ── Sync ─────────────────────────────────────────────────────────────────────
+# Mirrors the app's WorkoutRecord (frontend/src/types.ts). The app sends
+# camelCase keys; to_camel lets Python use snake_case names for the same fields.
+
+class SyncSet(BaseModel):
+    weight: float
+    reps: float
+    rpe: float
+
+
+class SyncExercise(BaseModel):
+    name: str
+    muscle: str
+    sets: list[SyncSet]
+
+
+class SyncRecord(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    id: str
+    program_id: str
+    program_name: str
+    day_number: int
+    week_number: int
+    duration_seconds: int
+    completed_at: datetime
+    exercises: list[SyncExercise]
+    updated_at: datetime
+    deleted_at: datetime | None = None
+
+
+class SyncRequest(BaseModel):
+    user_id: str
+    records: list[SyncRecord]
+
+
+class SyncResponse(BaseModel):
+    synced_ids: list[str]
 
 
 # Maps Pydantic field names -> training DataFrame column names.

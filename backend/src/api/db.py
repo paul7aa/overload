@@ -2,6 +2,7 @@ import os
 from datetime import datetime, timezone
 
 from sqlalchemy import Column, DateTime, Float, Integer, String, UniqueConstraint, create_engine
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 DATABASE_URL = os.environ.get(
@@ -16,6 +17,36 @@ SessionLocal = sessionmaker(bind=engine)
 class Base(DeclarativeBase):
     pass
 
+class RawWorkoutLog(Base):
+    """A workout exactly as the app stores it. Source data for preprocessing."""
+    __tablename__ = "raw_workout_logs"
+
+    # Composite key: the app generates `id`, so it is only unique per device.
+    user_id = Column(String, primary_key=True)
+    id = Column(String, primary_key=True)
+
+    program_id = Column(String, nullable=False)
+    program_name = Column(String, nullable=False)
+    day_number = Column(Integer, nullable=False)
+    week_number = Column(Integer, nullable=False)
+    duration_seconds = Column(Integer, nullable=False)
+    completed_at = Column(DateTime(timezone=True), nullable=False)
+
+    # [{name, muscle, sets: [{weight, reps, rpe}]}], stored as sent
+    exercises = Column(JSONB, nullable=False)
+
+    # Sync bookkeeping
+    updated_at = Column(DateTime(timezone=True), nullable=False)
+    deleted_at = Column(DateTime(timezone=True), nullable=True)
+    received_at = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+
+
+    
 
 class WorkoutLog(Base):
     __tablename__ = "workout_logs"

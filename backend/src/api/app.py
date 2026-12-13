@@ -9,10 +9,14 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Sec
 from fastapi.security import APIKeyHeader
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.models.utils import load_model, load_exercise_map, MODEL_NAME, ALIAS_PROD
-from src.api.schemas import PredictRequest, PredictResponse, LogRequest, PushTokenRequest, _FIELD_TO_COL, _FEATURE_COLS
-from src.api.db import SessionLocal, WorkoutLog, PushToken, create_tables
+from src.api.schemas import (
+    PredictRequest, PredictResponse, LogRequest, PushTokenRequest,
+    SyncRecord, SyncRequest, SyncResponse, _FIELD_TO_COL, _FEATURE_COLS,
+)
+from src.api.db import SessionLocal, WorkoutLog, PushToken, RawWorkoutLog, create_tables
 from src.data.consts import lookup_pct_1rm
 
 _MEDIA_DIR = "data/exercises_dataset"
@@ -203,6 +207,51 @@ def log_session(req: LogRequest, background: BackgroundTasks):
         raise HTTPException(500, f"Failed to log session: {exc}")
     finally:
         db.close()
+
+
+@app.post("/sync", response_model=SyncResponse)
+def sync_workouts(req: SyncRequest):
+    if not req.records:
+        return SyncResponse(synced_ids=[])
+
+    # If the same id appears twice in one batch, keep the newest version.
+    # Postgres refuses to upsert the same row twice in one statement.
+    newest: dict[str, SyncRecord] = {}
+    for r in req.records:
+        if r.id not in newest or r.updated_at > newest[r.id].updated_at:
+            newest[r.id] = r
+
+    rows = [{**r.model_dump(), "user_id": req.user_id} for r in newest.values()]
+
+    stmt = pg_insert(RawWorkoutLog).values(rows)
+    # `excluded` is Postgres's name for the row we tried to insert.
+    update_cols = {
+        col.name: stmt.excluded[col.name]
+        for col in RawWorkoutLog.__table__.columns
+        if col.name not in ("user_id", "id", "received_at")
+    }
+    update_cols["received_at"] = func.now()
+    stmt = stmt.on_conflict_do_update(
+        index_elements=[RawWorkoutLog.user_id, RawWorkoutLog.id],
+        set_=update_cols,
+        # Only overwrite with newer data, so a delayed retry of an old
+        # version can't replace a newer one that already arrived.
+        where=stmt.excluded.updated_at > RawWorkoutLog.updated_at,
+    )
+
+    db = SessionLocal()
+    try:
+        db.execute(stmt)
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(500, f"Failed to sync workouts: {exc}")
+    finally:
+        db.close()
+
+    # Rows skipped by the `where` guard already hold this version or a newer
+    # one, so they count as synced too.
+    return SyncResponse(synced_ids=list(newest.keys()))
 
 
 @app.post("/reload")
