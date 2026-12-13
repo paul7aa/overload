@@ -534,6 +534,13 @@ export default function ActiveWorkoutScreen({ route, navigation }: Props) {
         <View className="flex-row justify-between items-center mb-1">
           <Text className="text-13 font-outfit text-secondary">{exerciseIndex + 1} / {logs.length}</Text>
           <View className="flex-row gap-5">
+            <Pressable
+              onPress={() => navigation.navigate('ExerciseHistory', { exerciseName: ex.name })}
+              hitSlop={10}
+              accessibilityLabel="Exercise history"
+            >
+              <Ionicons name="time-outline" size={20} color={colors.accent} />
+            </Pressable>
             <Pressable onPress={() => openPicker('swap')} hitSlop={10} accessibilityLabel="Change exercise">
               <Ionicons name="swap-horizontal" size={20} color={colors.accent} />
             </Pressable>

@@ -71,5 +71,6 @@ export type RootStackParamList = {
   ActiveWorkout: { program: Program };
   WorkoutComplete: { logs: ExerciseLog[]; program: Program; durationSeconds: number; weekNumber: number };
   WorkoutHistory: undefined;
+  ExerciseHistory: { exerciseName: string };
   AddProgram: { program?: Program };
 };

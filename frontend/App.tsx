@@ -59,6 +59,7 @@ import ActiveWorkoutScreen from './src/screens/ActiveWorkoutScreen';
 import WorkoutCompleteScreen from './src/screens/WorkoutCompleteScreen';
 import AddProgramModal from './src/screens/AddProgramModal';
 import WorkoutHistoryScreen from './src/screens/WorkoutHistoryScreen';
+import ExerciseHistoryScreen from './src/screens/ExerciseHistoryScreen';
 import { syncHistory } from './src/utils';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -108,6 +109,18 @@ export default function App() {
         <Stack.Screen name="ActiveWorkout" component={ActiveWorkoutScreen} options={{ title: 'Workout', headerBackTitle: '' }} />
         <Stack.Screen name="WorkoutComplete" component={WorkoutCompleteScreen} options={{ title: 'Complete', headerBackVisible: false }} />
         <Stack.Screen name="WorkoutHistory" component={WorkoutHistoryScreen} options={{ title: 'History' }} />
+        <Stack.Screen
+          name="ExerciseHistory"
+          component={ExerciseHistoryScreen}
+          options={{
+            presentation: 'formSheet',
+            headerShown: false,
+            sheetAllowedDetents: [0.6, 1.0],
+            sheetGrabberVisible: true,
+            sheetCornerRadius: 16,
+            contentStyle: { backgroundColor: colors.background },
+          }}
+        />
         <Stack.Screen name="AddProgram" component={AddProgramModal} options={{ presentation: 'transparentModal', title: 'New Program' }} />
       </Stack.Navigator>
     </NavigationContainer>
