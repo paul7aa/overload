@@ -7,6 +7,15 @@ export const HISTORY_KEY = "workout_history"
 export const USER_ID_KEY = 'user_id';
 let syncing = false;
 
+// In-memory copy of the history as last read from or written to storage.
+// Screens can render from it synchronously (no await) on their first render.
+let historyCache: WorkoutRecord[] | null = null;
+
+// Returns the cached non-deleted history, or null if storage hasn't been read yet.
+export function peekActiveHistory(): WorkoutRecord[] | null {
+    return historyCache ? historyCache.filter(r => r.deletedAt === null) : null;
+}
+
 export async function getUserId(): Promise<string> {
   const existing = await AsyncStorage.getItem(USER_ID_KEY);
   if (existing) return existing;
@@ -26,6 +35,7 @@ export function normalizeRecord(r: any): WorkoutRecord {
 export async function loadHistory() : Promise<WorkoutRecord[]>{
     const raw = await AsyncStorage.getItem(HISTORY_KEY);
     const history = raw ? JSON.parse(raw).map(normalizeRecord): [];
+    historyCache = history;
     return history;
 }
 
@@ -36,6 +46,7 @@ export async function loadActiveHistory() : Promise<WorkoutRecord[]>{
 
 export async function writeHistory(history: WorkoutRecord[]) {
     await AsyncStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+    historyCache = history;
 }
 
 export async function syncHistory(){

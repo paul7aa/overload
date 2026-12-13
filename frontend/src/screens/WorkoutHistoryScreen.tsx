@@ -1,12 +1,16 @@
-import { useCallback, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, NativeScrollEvent, NativeSyntheticEvent, Pressable, Text, View } from 'react-native';
+// Gesture-handler's ScrollView takes part in the same gesture system as the
+// swipeable cards, so a vertical drag that starts on a card scrolls the list
+// instead of fighting the card's horizontal swipe gesture.
+import { ScrollView } from 'react-native-gesture-handler';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../theme';
 import { WorkoutRecord } from '../types';
-import { loadActiveHistory, loadHistory, syncHistory, writeHistory } from '../utils';
+import { loadActiveHistory, loadHistory, peekActiveHistory, syncHistory, writeHistory } from '../utils';
 
 function formatDuration(seconds: number) {
   const m = Math.floor(seconds / 60);
@@ -131,17 +135,30 @@ function LifetimeStats({ records }: { records: WorkoutRecord[] }) {
   );
 }
 
+const PAGE_SIZE = 15;
+
 export default function WorkoutHistoryScreen() {
   const { bottom } = useSafeAreaInsets();
-  const [records, setRecords] = useState<WorkoutRecord[]>([]);
-  const [groups, setGroups] = useState<{ label: string; items: WorkoutRecord[] }[]>([]);
+  // null = still loading from storage; [] = loaded, and there really are no workouts.
+  // Starts from the in-memory cache (filled when Home loaded), so the first render
+  // already has the cards and the screen slides in complete. The function form
+  // means peekActiveHistory only runs on mount, not on every re-render.
+  const [records, setRecords] = useState<WorkoutRecord[] | null>(() => peekActiveHistory());
+  // How many workouts are currently rendered; grows by PAGE_SIZE at the bottom.
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const swipeRefs = useRef<Map<string, SwipeableMethods>>(new Map());
 
+  const hasMore = records !== null && visibleCount < records.length;
+
+  // Group only the visible slice. Derived with useMemo rather than kept as
+  // separate state, so it can never get out of sync with records/visibleCount.
+  const groups = useMemo(
+    () => (records ? groupByDate(records.slice(0, visibleCount)) : []),
+    [records, visibleCount],
+  );
+
   const load = useCallback(() => {
-    loadActiveHistory().then(history => {
-      setRecords(history);
-      setGroups(groupByDate(history));
-    })
+    loadActiveHistory().then(setRecords);
   }, []);
 
   useFocusEffect(load);
@@ -152,12 +169,21 @@ export default function WorkoutHistoryScreen() {
     const next = history.map(r => r.id === id ? { ...r, deletedAt: now, updatedAt: now } : r);
     await writeHistory(next);
     syncHistory();
-    const filteredNext = next.filter(r => r.deletedAt === null);
-    setRecords(filteredNext);
-    setGroups(groupByDate(filteredNext));
+    setRecords(next.filter(r => r.deletedAt === null));
   }, []);
 
-  if (groups.length === 0) {
+  // Fires while scrolling (throttled). When the bottom edge of the viewport is
+  // within 200px of the end of the content, render the next page.
+  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { layoutMeasurement, contentOffset, contentSize } = e.nativeEvent;
+    const nearBottom = layoutMeasurement.height + contentOffset.y >= contentSize.height - 200;
+    if (nearBottom && hasMore) setVisibleCount(c => c + PAGE_SIZE);
+  };
+
+  // Still loading: render nothing rather than a misleading "No workouts yet".
+  if (records === null) return null;
+
+  if (records.length === 0) {
     return (
       <View className="flex-1 items-center justify-center gap-3">
         <Text className="text-base font-outfit text-primary font-semibold">No workouts yet.</Text>
@@ -167,7 +193,11 @@ export default function WorkoutHistoryScreen() {
   }
 
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, gap: 8, paddingBottom: bottom + 16 }}>
+    <ScrollView
+      contentContainerStyle={{ padding: 16, gap: 8, paddingBottom: bottom + 16 }}
+      onScroll={onScroll}
+      scrollEventThrottle={100}
+    >
       <LifetimeStats records={records} />
       {groups.map(({ label, items }) => (
         <View key={label}>
@@ -204,6 +234,7 @@ export default function WorkoutHistoryScreen() {
           </View>
         </View>
       ))}
+      {hasMore && <ActivityIndicator color={colors.accent} className="py-4" />}
     </ScrollView>
   );
 }

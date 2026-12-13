@@ -52,7 +52,7 @@ export default function ExerciseHistoryScreen({ route }: Props) {
         {sessions?.map((s, i) => (
           <View key={`${s.recordId}-${i}`} className="bg-surface rounded-xl border border-border p-3.5 gap-1.5">
             <View className="flex-row justify-between items-center mb-0.5">
-              <Text className="text-13 font-outfit text-primary font-semibold">
+              <Text className="text-13 font-outfit-semibold text-primary">
                 {new Date(s.completedAt).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}
               </Text>
               <Text className="text-11 font-outfit text-secondary">{s.programName}</Text>

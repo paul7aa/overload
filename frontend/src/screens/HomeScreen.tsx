@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { FlatList, Modal, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, Modal, Pressable, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -36,8 +36,11 @@ export default function HomeScreen({ navigation }: Props) {
   const [thisWeek, setThisWeek] = useState(0);
   const [lastWorkout, setLastWorkout] = useState<WorkoutRecord | null>(null);
   const swipeRefs = useRef<Map<string, SwipeableMethods>>(new Map());
+  // True from tapping the history icon until Home is focused again.
+  const [openingHistory, setOpeningHistory] = useState(false);
 
   useFocusEffect(useCallback(() => {
+    setOpeningHistory(false);
     const load = async () => {
       const [raw, saved] = await Promise.all([
         AsyncStorage.getItem(PROGRAMS_KEY),
@@ -63,6 +66,15 @@ export default function HomeScreen({ navigation }: Props) {
   }, []));
 
   const closeAll = () => swipeRefs.current.forEach(r => r.close());
+
+  // Rendering History blocks the JS thread, so if we navigated right away the
+  // spinner would never get painted. Instead: show the spinner, wait two frames
+  // (one to commit it, one to draw it), then navigate. The spinner keeps
+  // spinning while JS is busy because its animation runs natively.
+  const openHistory = () => {
+    setOpeningHistory(true);
+    requestAnimationFrame(() => requestAnimationFrame(() => navigation.navigate('WorkoutHistory')));
+  };
 
   const selectProgram = async (id: string) => {
     closeAll();
@@ -108,8 +120,13 @@ export default function HomeScreen({ navigation }: Props) {
       >
         <Text className="text-26 font-outfit-bold text-accent">overload</Text>
         <View className="flex-row items-center gap-3">
-          <Pressable onPress={() => navigation.navigate('WorkoutHistory')}>
-            <Ionicons name="time-outline" size={24} color={colors.primary} />
+          <Pressable onPress={openHistory} disabled={openingHistory} hitSlop={10} accessibilityLabel="Workout history">
+            {/* Fixed 28x28 box (a bit larger than the 24px icon, whose glyph slightly overflows its size) so swapping icon <-> spinner doesn't shift the layout */}
+            <View className="w-7 h-7 items-center justify-center">
+              {openingHistory
+                ? <ActivityIndicator size="small" color={colors.primary} />
+                : <Ionicons name="time-outline" size={24} color={colors.primary} />}
+            </View>
           </Pressable>
           <Pressable
             className="py-1.5 px-3.5 rounded-lg border border-border"
