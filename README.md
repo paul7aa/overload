@@ -272,3 +272,6 @@ cd frontend && npx expo start
 - [x] Deload week detection + user-facing toggle
 - [x] Periodization style classification (linear / undulating / block)
 - [x] Optuna hyperparameter search
+- [x] Device → server sync of raw workout logs (`/sync`)
+- [ ] Custom exercises — see [NEXT_STEPS.md](NEXT_STEPS.md)
+- [ ] Server-side preprocessing + per-working-set predictions — see [NEXT_STEPS.md](NEXT_STEPS.md)
